@@ -1,12 +1,12 @@
 #!/bin/bash
 # Mechanical goal-drift check, no model. Reads state/commitments.md (the cache the heartbeat renders from Linear with
 # commitments-render.py), the session registry, state/pending.md and, for a goal whose checkpoint has passed, the merged
-# PRs in GH_REPOS that name its DEF id. Prints one line per exception:
-#   DRIFT CHECKPOINT <DEF> <objective>: checkpoint <date> passed, next proof "<proof>"; <merged PRs naming it>
-#   DRIFT UNATTENDED <DEF> <objective>: no live executor and no human next action in pending.md (follow-up not passed)
-#   DRIFT INCOMPLETE <DEF> <objective>: the Linear description lacks done-when, next proof or checkpoint ("-" in the cache)
-#   DRIFT STALLED <DEF> <owner/repo>#<n> <days>d   an open, non-draft PR of the goal not opened, pushed, reviewed or commented
-#                                           on for STALLED_DAYS (default 3). Its title, body or head branch names the DEF id (any
+# PRs in GH_REPOS that name its id. Ids: <a LINEAR_TEAM key>-n (linear_ids.py). Prints one line per exception:
+#   DRIFT CHECKPOINT <id> <objective>: checkpoint <date> passed, next proof "<proof>"; <merged PRs naming it>
+#   DRIFT UNATTENDED <id> <objective>: no live executor and no human next action in pending.md (follow-up not passed)
+#   DRIFT INCOMPLETE <id> <objective>: the Linear description lacks done-when, next proof or checkpoint ("-" in the cache)
+#   DRIFT STALLED <id> <owner/repo>#<n> <days>d    an open, non-draft PR of the goal not opened, pushed, reviewed or commented
+#                                           on for STALLED_DAYS (default 3). Its title, body or head branch names the id (any
 #                                           case), or it is stacked on or under such a PR (head = base), never through main, master
 #                                           or DEPLOY_BRANCH. When gh fails (or cuts the list at 300), the line from check.sh's last
 #                                           snapshot (state/heartbeat.last) is kept with the UNKNOWN: a failed read is not activity
@@ -23,9 +23,13 @@ set -u
 T="${AGENT_OPS_HOME:-$HOME/.claude/agent-templates}"
 [ -f "$T/config" ] || { echo "DRIFT UNKNOWN: config ($T/config)"; exit 2; }
 . "$T/config"
-GH_REPOS="$GH_REPOS" STALLED_DAYS="${STALLED_DAYS:-3}" DEPLOY_BRANCH="${DEPLOY_BRANCH:-}" exec python3 - "$T/state" <<'EOF'
+GH_REPOS="$GH_REPOS" LINEAR_TEAM="${LINEAR_TEAM-}" STALLED_DAYS="${STALLED_DAYS:-3}" DEPLOY_BRANCH="${DEPLOY_BRANCH:-}" exec python3 - "$T/state" "$(cd "$(dirname "$0")" && pwd)" <<'EOF'
 import datetime as dt, json, os, re, subprocess, sys
 st = sys.argv[1]
+sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[2])
+from linear_ids import id_re, mention, refs, team_keys
+try: keys = team_keys(os.environ["LINEAR_TEAM"])
+except ValueError as e: print(f"DRIFT UNKNOWN: config ({e})"); sys.exit(2)
 now = dt.datetime.fromisoformat(os.environ["AGENT_OPS_NOW"].replace("Z", "+00:00")) if os.environ.get("AGENT_OPS_NOW") else dt.datetime.now(dt.timezone.utc)
 today = now.date()
 out, unknown = [], []
@@ -34,11 +38,11 @@ def read(name):
     try: return open(os.path.join(st, name)).read().splitlines()
     except OSError: unknown.append(f"{name} ({os.path.join(st, name)})"); return None
 
-goals = {}  # DEF -> row cells, in file order (the order is the priority)
+goals = {}  # id -> row cells, in file order (the order is the priority)
 lines = read("commitments.md")
 for l in lines or []:
     c = [x.strip() for x in l.strip().strip("|").split("|")]
-    if re.fullmatch(r"DEF-\d+", c[0]):
+    if re.fullmatch(id_re(keys), c[0]):
         if len(c) < 7: unknown.append(f"row of {c[0]} in commitments.md (needs 7 cells)"); continue
         goals[c[0]] = dict(zip(["id", "objective", "human", "done", "proof", "checkpoint", "executor"], c[:7]))
 gen = next((m.group(1) for m in map(re.compile(r"generated (\S+) from Linear").match, lines or []) if m), None)
@@ -70,23 +74,23 @@ for l in reg or []:
 live = {n for n, f in latest.items() if alive(f[3])}
 
 pend = read("pending.md")
-acted = set()  # DEF ids with a human next action whose follow-up has not passed
+acted = set()  # ids with a human next action whose follow-up has not passed
 for l in pend or []:
     if not l.strip() or l.lstrip().startswith("#"): continue
     m = re.search(r"follow-up:?\s*(\d{4}-\d{2}-\d{2})", l)
     if not m: out.append(f"DRIFT PENDING no follow-up: {l.strip()}"); continue
     if dt.date.fromisoformat(m.group(1)) < today: out.append(f"DRIFT PENDING overdue {m.group(1)}: {l.strip()}"); continue
-    acted |= {"DEF-" + n for n in re.findall(r"\bDEF[- ](\d+)\b", l)}
+    acted |= refs(l, keys)
 
 def merged_prs(g):
-    n, found, failed = g.removeprefix("DEF-"), [], False
+    (k, n), found, failed = g.split("-"), [], False
     for repo in os.environ["GH_REPOS"].split():
-        r = subprocess.run(["gh", "pr", "list", "-R", repo, "--state", "merged", "-L", "30", "--search", f'"DEF {n}" OR {g}',
+        r = subprocess.run(["gh", "pr", "list", "-R", repo, "--state", "merged", "-L", "30", "--search", f'"{k} {n}" OR {g}',
                             "--json", "number,title,body,mergedAt,url"], capture_output=True, text=True)
         try: prs = json.loads(r.stdout) if r.returncode == 0 else None
         except ValueError: prs = None
         if prs is None: unknown.append(f"gh pr list {repo} {g}"); failed = True; continue
-        found += [(p["mergedAt"], f"{repo}#{p['number']}") for p in prs if re.search(rf"\bDEF[- ]{n}\b", p["title"] + " " + (p["body"] or ""))]
+        found += [(p["mergedAt"], f"{repo}#{p['number']}") for p in prs if re.search(rf"\b{k}[- ]{n}\b", p["title"] + " " + (p["body"] or ""))]
     if failed: return "merged PRs unknown (gh failed)"  # not "none" on a gh flake; check.sh leaves this evidence out of its comparison
     found.sort(reverse=True)
     return f"{len(found)} merged PRs name it, latest {found[0][1]} at {found[0][0][:10]}" if found else "no merged PR names it"
@@ -106,12 +110,11 @@ try: earlier = [l for l in open(os.path.join(st, "heartbeat.last")).read().split
 except OSError: earlier = []
 
 def stalled(g, prs):  # the goal's open PRs: title, body or head branch names it, plus the PRs stacked on or under one of them
-    n, keep, days = g.removeprefix("DEF-"), {"main", "master", os.environ["DEPLOY_BRANCH"]}, int(os.environ["STALLED_DAYS"])
+    name, keep, days = mention(g), {"main", "master", os.environ["DEPLOY_BRANCH"]}, int(os.environ["STALLED_DAYS"])
     for repo, ps in prs.items():
         blind, failed = ps is None or len(ps) >= 300, set()  # gh failed or cut off the repo's list; PRs whose activity gh failed to return
         ps = ps or []
         listed = {str(p["number"]) for p in ps}
-        name = re.compile(rf"(?i)(?<![a-z0-9])def[-_ ]?{n}(?![0-9])")  # DEF 700, DEF-700, def-700 in any case; _ is a separator, not a word letter
         link = [p for p in ps if name.search(f"{p['title']} {p['body'] or ''} {p['headRefName']}")]
         while True:  # a stack link is a branch that is one PR's head and another's base; never a long-lived branch
             heads, bases = {p["headRefName"] for p in link} - keep, {p["baseRefName"] for p in link} - keep

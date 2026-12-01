@@ -106,4 +106,30 @@ mv "$TMP/web.ok" "$G/open-o_web.json"; CK >/dev/null
 cp "$G/open-o_web.json" "$TMP/web.ok"; sed -i '' 's/"b\/z","baseRefName":"main","isDraft":false/"b\/z","baseRefName":"main","isDraft":true/' "$G/open-o_web.json"
 CNOW=2026-11-12T16:00:00Z; has 'a PR back to draft is GONE, not kept' "$(CK)" 'GONE DRIFT STALLED DEF-700 o/web#8'; mv "$TMP/web.ok" "$G/open-o_web.json"
 
+# Team keys: with LINEAR_TEAM="ENG DEF" an ENG goal's PRs stall under its own id (body, stack, branch); the same number of
+# another team is not a link; check.sh keys the item by its id and PR, whatever the team
+echo 'LINEAR_TEAM="ENG DEF"' >>"$TMP/home/config"; echo '- Bo | pick the engine reviewer | since 2026-11-01 | ENG-700 | follow-up 2099-01-01' >>"$ST/pending.md"
+commit() {
+  { echo '# Commitments'; echo "generated ${GEN:-2026-11-10T17:30Z} from Linear label committed; do not edit"; echo
+    echo '| id | objective | accountable | done-when | next proof | checkpoint | executor |'; echo '|---|---|---|---|---|---|---|'
+    echo '| ENG-700 | Engine | Bo | engine merged | CI of each engine PR | 2099-01-01 | - |'
+    echo '| DEF-700 | Ledger | Ana | ledger merged | CI of each ledger PR | 2099-01-01 | - |'; } >"$CM"
+}
+commit; echo '[]' >"$G/open-o_web.json"
+cat >"$G/open-o_app.json" <<'J'
+[{"number":1,"title":"ledger: base tables","body":"Part of DEF 700.","headRefName":"ana/ledger-base","baseRefName":"dev","isDraft":false},
+ {"number":21,"title":"engine: core","body":"Part of ENG 700.","headRefName":"bo/engine","baseRefName":"dev","isDraft":false},
+ {"number":22,"title":"engine: api","body":"stacked","headRefName":"bo/engine-api","baseRefName":"bo/engine","isDraft":false},
+ {"number":23,"title":"fix","body":null,"headRefName":"bo/eng-700_fix","baseRefName":"dev","isDraft":false},
+ {"number":24,"title":"other","body":"ENG 7001, and BENG-700","headRefName":"bo/other","baseRefName":"dev","isDraft":false}]
+J
+act o/app 1 2026-11-05T18:00:00Z; act o/app 21 2026-11-05T18:00:00Z; act o/app 22 2026-11-07T18:00:00Z; act o/app 23 2026-11-01T00:00:00Z; act o/app 24 2026-10-01T00:00:00Z
+O=$(DC); has 'an ENG goal: named in the body' "$O" 'DRIFT STALLED ENG-700 o/app#21 5d'; has 'an ENG goal: stacked' "$O" 'DRIFT STALLED ENG-700 o/app#22 3d'
+has 'an ENG goal: the branch name' "$O" 'DRIFT STALLED ENG-700 o/app#23 9d'; has 'the DEF goal keeps its PR' "$O" 'DRIFT STALLED DEF-700 o/app#1 5d'
+hasnt 'the same number of another team is not a link' "$O" 'DRIFT STALLED ENG-700 o/app#1 '; hasnt 'nor the other way' "$O" 'DRIFT STALLED DEF-700 o/app#2'
+hasnt 'a longer id or a longer key is not a link' "$O" 'o/app#24'; expect 'only those four' "$(grep -c '^DRIFT STALLED' <<<"$O")" 4
+CNOW=2026-11-13T12:00:00Z CK >/dev/null; CNOW=2026-11-14T12:00:00Z; expect 'ENG: one more quiet day is no news' "$(CK)" 'NO CHANGE'
+act o/app 21 2026-11-05T18:00:00Z '' 2026-11-15T11:00:00Z; CNOW=2026-11-15T12:00:00Z; O=$(CK)
+has 'ENG: a comment clears it' "$O" 'GONE DRIFT STALLED ENG-700 o/app#21 8d'; hasnt 'ENG: and nothing else is news' "$O" 'NEW DRIFT'
+
 echo "stalled pass=$pass fail=$fail"; rm -rf "$TMP"; [ "$fail" = 0 ]

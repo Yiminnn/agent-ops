@@ -186,4 +186,24 @@ touch "$ST/heartbeat.stopped"; echo '2026-11-13T13:30Z ok' >"$AD"; WD 2026-11-13
 expect 'audit check runs with the heartbeat stopped' "$(nw)" 6; rm -f "$ST/heartbeat.stopped"
 echo '2026-11-16T13:30Z ok' >"$AD"; WD 2026-11-16T14:00:00Z; WD not-a-date; expect 'a crashed audit check alerts' "$(nw)" 7; has 'crash text' "$(tail -1 "$WAL")" 'watchdog audit check failed (python3 exit 1)'
 
+# Team keys: with LINEAR_TEAM="ENG DEF" an ENG row passes the gate, drift-check, check.sh and the audit; another team's id does not
+echo 'LINEAR_TEAM="ENG DEF"' >>"$TMP/home/config"; : >"$ST/pending.md"; rm -f "$ST/heartbeat.last"
+commit 'ENG-5|Engine plan|Shubhangi|plan persisted|-|2099-01-01|-' 'DEF-900|Agent tooling|Yimin|harness green|drift PR open|2099-01-01|-'
+has 'ENG goal launch' "$("$R" launch team e1 "$P" --no-sandbox --goal ENG-5 --expect 'a plan PR')" 'launched e1'
+expect 'ENG goal recorded' "$(tail -1 "$REG" | cut -f12-13)" $'ENG-5\ta plan PR'
+has 'ENG id that is not a row refused' "$("$R" launch team e2 "$P" --no-sandbox --goal ENG-6 --expect x 2>&1)" 'ENG-6 is not a row in'
+has 'unlisted team refused' "$("$R" launch team e2 "$P" --no-sandbox --goal OPS-1 --expect x 2>&1)" '--goal takes an issue id of a team in LINEAR_TEAM (ENG DEF), not OPS-1'
+waitfor "$TMP/logs/e1.log" 'session.sh end'
+O=$(DC); has 'ENG row INCOMPLETE' "$O" 'DRIFT INCOMPLETE ENG-5 Engine plan: no next proof in the Linear description (accountable: Shubhangi)'
+has 'ENG row UNATTENDED' "$O" 'DRIFT UNATTENDED ENG-5 Engine plan: no live executor'
+O=$(CK); has 'check.sh keeps the ENG line' "$O" 'DRIFT UNATTENDED ENG-5 Engine plan'
+commit 'ENG-5|Engine plan v2|Shubhangi|plan persisted|-|2099-01-01|-' 'DEF-900|Agent tooling|Yimin|harness green|drift PR open|2099-01-01|-'
+O=$(CK); has 'changed ENG item is news' "$O" 'NEW DRIFT UNATTENDED ENG-5 Engine plan v2'; hasnt 'one ENG item, not a new one and a gone one' "$O" 'GONE DRIFT UNATTENDED ENG-5'
+echo '- ENG 5 | Shubhangi | name the plan owner | follow-up 2099-01-01' >"$ST/pending.md"; hasnt 'pending names ENG 5: attended' "$(DC)" 'UNATTENDED ENG-5'
+echo '- OPS 5 | Shubhangi | x | follow-up 2099-01-01' >"$ST/pending.md"; has 'pending of another team does not attend' "$(DC)" 'UNATTENDED ENG-5'
+rm -f "$AL"; rep 'ENG-5 unattended' 'DEF-1006 unattended'; AU 2026-11-19T13:30:00Z; expect 'audit takes an ENG decision' "$(cat "$AD")" '2026-11-19T13:30Z ok'
+has 'audit sends the ENG decision' "$(cat "$AL")" 'DECISION: ENG-5 unattended'
+L=$(cut -f6 <<<"$(grep '^drift-audit-' "$REG" | tail -1)"); waitfor "$L" STUB; has 'prompt names every team' "$(cat "$L")" 'in team `ENG` or team `DEF` with the label'
+rep 'OPS-1 other'; AU 2026-11-20T13:30:00Z; has 'audit refuses an unlisted team' "$(cat "$AD")" 'failed: bad DECISION line: DECISION: OPS-1 other'
+
 echo "drift pass=$pass fail=$fail"; rm -rf "$TMP"; [ "$fail" = 0 ]

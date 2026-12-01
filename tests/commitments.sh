@@ -36,8 +36,10 @@ has 'drift-check judges the rendered executor' "$(DC)" 'DRIFT UNATTENDED DEF-961
 cp "$CM" "$TMP/before"; O=$(echo 'not json' | RENDER 2>&1); expect 'bad input exits 1' "$?" 1; has 'bad input says kept' "$O" 'commitments.md kept'
 expect 'bad input keeps the old file' "$(cat "$CM")" "$(cat "$TMP/before")"
 O=$(echo '[{"title":"no identifier"}]' | RENDER 2>&1); expect 'issue with no identifier exits 1' "$?" 1; has 'names the issue' "$O" 'no identifier: {"title"'; expect 'and keeps the file' "$(cat "$CM")" "$(cat "$TMP/before")"
+echo 'LINEAR_TEAM="DEF"' >>"$TMP/home/config"  # one key: today's behaviour
 O=$(echo '[{"identifier":"ENG-5","title":"x"}]' | RENDER 2>&1); expect 'a non-DEF id exits 1' "$?" 1; has 'names the id' "$O" 'ENG-5 is not DEF-n'
 expect 'and keeps the file too' "$(cat "$CM")" "$(cat "$TMP/before")"
+has 'the table column is the id' "$(cat "$CM")" '| id | objective | accountable |'
 NOW=2026-11-03T15:30:00Z RENDER <"$TMP/issues.json"; O=$(DC); expect 'stale render exits 2' "$?" 2
 has 'stale render UNKNOWN' "$O" 'DRIFT UNKNOWN: commitments cache stale (generated 2026-11-03T15:30Z)'
 
@@ -88,5 +90,21 @@ expect 'a removed field is a change' "$O" 'DRIFT GOALPOST DEF-971 Next proof: "C
 O=$(gp 'merged' 'x' 2099-02-01 'inbox zero'); hasnt 'a row that left and came back counts as new' "$O" 'DEF-972'
 expect 'history grows by line' "$(wc -l <"$GP" | tr -d ' ')" 8
 cp "$CM" "$TMP/before"; echo 'bad' | RENDER 2>/dev/null; expect 'bad input: history kept' "$(wc -l <"$GP" | tr -d ' ')" 8
+
+# LINEAR_TEAM holds team keys in priority order: an id of any listed team renders, in input order (the heartbeat merges the
+# teams in Linear priority order); an id of another team is refused, naming the keys, and the file is kept
+echo 'LINEAR_TEAM="ENG DEF"' >>"$TMP/home/config"; : >"$REG"
+echo '[{"identifier":"DEF-970","title":"Old","assignee":"Liz","description":""},{"identifier":"ENG-5","title":"New","assignee":"Liz","description":""},{"identifier":"DEF-971","title":"Old 2","assignee":"Liz","description":""}]' | RENDER
+expect 'mixed teams render' "$?" 0
+expect 'mixed teams keep the input order' "$(grep -oE '^\| (ENG|DEF)-[0-9]+' "$CM" | tr '\n' ' ')" '| DEF-970 | ENG-5 | DEF-971 '
+has 'drift-check reads an ENG row' "$(DC)" 'DRIFT INCOMPLETE ENG-5 New: no done-when, next proof, checkpoint'
+O=$(echo '[{"identifier":"DEF-970","title":"Old","assignee":"Liz","description":""},{"identifier":"ENG-5","title":"New","assignee":"Liz","description":"Done when: plan persisted"},{"identifier":"DEF-971","title":"Old 2","assignee":"Liz","description":""}]' | RENDER)
+expect 'GOALPOST for a row of any listed team' "$O" 'DRIFT GOALPOST ENG-5 Done when: "-" -> "plan persisted"'; has 'and in the history' "$(tail -1 "$GP")" 'DRIFT GOALPOST ENG-5 Done when'
+cp "$CM" "$TMP/before"; O=$(echo '[{"identifier":"ENG-6","title":"x"},{"identifier":"OPS-1","title":"y"}]' | RENDER 2>&1)
+expect 'an unlisted team exits 1' "$?" 1; has 'names the id and the keys' "$O" 'OPS-1 is not ENG-n or DEF-n'; has 'names LINEAR_TEAM' "$O" 'LINEAR_TEAM="ENG DEF"'
+expect 'an unlisted team keeps the file' "$(cat "$CM")" "$(cat "$TMP/before")"
+O=$(echo '[{"identifier":"eng-7","title":"x"}]' | RENDER 2>&1); expect 'a key is matched exactly (case)' "$?" 1
+echo 'LINEAR_TEAM="ENG <the DEF team>"' >>"$TMP/home/config"; O=$(echo '[]' | RENDER 2>&1); expect 'a LINEAR_TEAM that is not keys exits 1' "$?" 1
+has 'says what is wrong' "$O" 'LINEAR_TEAM holds'
 
 echo "commitments pass=$pass fail=$fail"; rm -rf "$TMP"; [ "$fail" = 0 ]
