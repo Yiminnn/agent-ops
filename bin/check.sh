@@ -3,7 +3,7 @@
 # State: ~/.claude/agent-templates/state/heartbeat.last. Its mtime is the last Probe, at the start of a tick, whatever
 # changed. It does not mean the tick finished: scripts/watchdog.sh reads state/heartbeat.done, written at the end of a
 # tick, and falls back to this file only until the first heartbeat.done exists.
-# The snapshot holds drift-check.sh's DRIFT lines, compared by item (kind + DEF id, the pending line, the UNKNOWN input):
+# The snapshot holds drift-check.sh's DRIFT lines, compared by item (kind + issue id, the pending line, the UNKNOWN input):
 # NEW DRIFT when an item is new or its text changed (a CHECKPOINT's merged-PR evidence aside), GONE DRIFT when it clears. Once a UTC day, on the first tick at or after
 # DRIFT_SUMMARY_HOUR_UTC (config, default 13; 24 turns it off), DRIFT SUMMARY <date>: <n> open heads the output with every open item,
 # then operator-digest.sh (WAITING ON OPERATOR <n>:); state/drift-summary.last holds the day of the last one. A STALLED item
@@ -18,7 +18,7 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 T="${AGENT_OPS_HOME:-$HOME/.claude/agent-templates}"; LAST="$T/state/heartbeat.last"; NEW=$(mktemp "${TMPDIR:-/tmp}/agent-ops-check.XXXXXX")  # bare mktemp ignores TMPDIR on macOS
 [ -f "$T/config" ] || { echo "check.sh: no $T/config; copy config.example" >&2; exit 1; }
-. "$T/config"
+. "$HERE/session-lib.sh"  # the config, and id_re: the issue ids of the LINEAR_TEAM keys
 {
   for r in $GH_REPOS; do
     gh pr list -R "$r" --state open -L 300 \
@@ -41,9 +41,9 @@ T="${AGENT_OPS_HOME:-$HOME/.claude/agent-templates}"; LAST="$T/state/heartbeat.l
 } | sort > "$NEW" || { echo "check.sh: probe failed; last snapshot kept" >&2; rm -f "$NEW"; exit 1; }
 dl=$("$HERE/session.sh" delivers 2>/dev/null) || { echo "check.sh: probe failed; last snapshot kept" >&2; rm -f "$NEW"; exit 1; }
 drift_news() {  # NEW DRIFT for an item that is new or whose text changed, GONE DRIFT for a cleared one (a dispatch clears silently)
-  awk 'function key(l, k) { k = l  # the item: kind + DEF, the pending line without its dates, the UNKNOWN input without its detail
-      if (match(l, /^DRIFT (CHECKPOINT|UNATTENDED|INCOMPLETE) DEF-[0-9]+/)) return substr(l, 1, RLENGTH)
-      if (match(l, /^DRIFT STALLED DEF-[0-9]+ [^ ]+/)) return substr(l, 1, RLENGTH)  # + the PR
+  awk -v idre="$(id_re 2>/dev/null)" 'function key(l, k) { k = l  # the item: kind + id, the pending line without its dates, the UNKNOWN input without its detail
+      if (idre != "" && match(l, "^DRIFT (CHECKPOINT|UNATTENDED|INCOMPLETE) " idre)) return substr(l, 1, RLENGTH)
+      if (idre != "" && match(l, "^DRIFT STALLED " idre " [^ ]+")) return substr(l, 1, RLENGTH)  # + the PR
       if (sub(/^DRIFT PENDING (overdue [0-9-]+|no follow-up): /, "", k)) { gsub(/follow-up:? *[0-9-]+/, "", k); return "DRIFT PENDING " k }
       if (l ~ /^DRIFT UNKNOWN: /) sub(/ \(.*/, "", k)
       return k }

@@ -1,9 +1,9 @@
 #!/bin/bash
 # Coordinator session tool: launch, resume and list claude -p worker sessions, with one registry.
 #
-#   session.sh launch <profile> <name> <prompt-file> (--goal DEF-n --expect "<result>" | --ops "<reason>") [--worktree <dir> [--repo <checkout> --base <ref> [--branch <b>]]] [--write <dir>]... [--client-data] [--personal-ok]
+#   session.sh launch <profile> <name> <prompt-file> (--goal <id> --expect "<result>" | --ops "<reason>") [--worktree <dir> [--repo <checkout> --base <ref> [--branch <b>]]] [--write <dir>]... [--client-data] [--personal-ok]
 #   session.sh launch <profile> <name> <prompt-file> (--goal ... | --ops ...) --no-sandbox [--client-data] [--personal-ok]   # rare; say why
-#   session.sh resume <name> <prompt-file> (--continue | --goal DEF-n --expect "<result>" | --ops "<reason>") [--after <pid>] [--worktree <dir>] [--write <dir>]... [--personal-ok]  # queue behind a pid, or run now
+#   session.sh resume <name> <prompt-file> (--continue | --goal <id> --expect "<result>" | --ops "<reason>") [--after <pid>] [--worktree <dir>] [--write <dir>]... [--personal-ok]  # queue behind a pid, or run now
 #   session.sh recover [--go] [--personal-ok] [<name>...]    # list interrupted rows; --go resumes them
 #   session.sh status [--all]                                # registry + live pid + log age + final STATUS
 #   session.sh orgcheck                                      # ORG CHANGED lines, for check.sh
@@ -12,7 +12,8 @@
 #
 # Registry: ~/.claude/agent-templates/state/sessions.tsv
 #   name  profile  sid  pid  prompt  log  started_utc  org  [plugin]  [sandbox dir]  [write paths, :-joined]  [goal]  [expect or ops reason]
-# Dispatch gate: launch, and a resume that gives new work, name --goal DEF-n (a row in state/commitments.md) with
+# Dispatch gate: launch, and a resume that gives new work, name --goal <id> (a row in state/commitments.md; <id> is
+# <a LINEAR_TEAM key>-n, id_re in session-lib.sh) with
 # --expect "<concrete artifact or result>", or --ops "<reason>" for routine work (column 12 is then "ops"). A resume that
 # continues the same work says --continue and records no goal; recover does that. drift-check.sh reads columns 12-13.
 # Prompts are copied to $T/prompts/ (internal disk) so a wiped work drive
@@ -57,7 +58,7 @@ launch)
   profile=$1 name=$2 prompt=$3
   [ -d "$PROFILES/$profile" ] || die "unknown profile $profile"
   [ -z "$(row "$name")" ] || die "name $name already in registry; pick another or use resume"
-  dispatch_tag "$goal" "$expect" "$ops" || die "launch needs --goal DEF-n --expect \"<artifact or result>\" (a goal in $COMMITMENTS), or --ops \"<reason>\" for routine work"
+  dispatch_tag "$goal" "$expect" "$ops" || die "launch needs --goal $(id_forms "|" -n) --expect \"<artifact or result>\" (a goal in $COMMITMENTS), or --ops \"<reason>\" for routine work"
   [ "$client" = 1 ] && personal_ok=0
   need_org "$profile" "$personal_ok"
   [ -d "$LOGS" ] || die "no $LOGS: is the work drive mounted? Create it only after you check the drive"
@@ -90,7 +91,7 @@ resume)
   r=$(row "$name"); [ -n "$r" ] || die "no session $name in registry"
   tag="" what=""
   if ! dispatch_tag "$goal" "$expect" "$ops"; then
-    [ "$cont" = 1 ] || die "resume needs --continue (the same work as its last dispatch), or for new work --goal DEF-n --expect \"<artifact or result>\" or --ops \"<reason>\""
+    [ "$cont" = 1 ] || die "resume needs --continue (the same work as its last dispatch), or for new work --goal $(id_forms "|" -n) --expect \"<artifact or result>\" or --ops \"<reason>\""
   elif [ "$cont" = 1 ]; then die "--continue or a new --goal/--ops, not both"; fi
   profile=$(field "$r" 2) sid=$(field "$r" 3) log=$(field "$r" 6) plug=$(policy) dir=$(field "$r" 10) wr=$(field "$r" 11)
   if [ -n "$wt" ]; then dir=$(path_ok "$name" worktree "$wt") || exit 1; [ -d "$dir" ] || die "--worktree $dir is not a directory"; fi

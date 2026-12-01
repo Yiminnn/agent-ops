@@ -27,11 +27,21 @@ row() { awk -F'\t' -v n="$1" '$1==n' "$REG" | tail -1; }
 field() { cut -f"$2" <<<"$1"; }
 add_row() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6" "$(date -u +%FT%TZ)" "$7" "${8:-}" "${9:-}" "${10:-}" "${11:-}" "${12:-}" >>"$REG"; }
 COMMITMENTS="$T/state/commitments.md"
+id_re() {  # the one shell parse of LINEAR_TEAM (team keys, priority order; unset: DEF): print the ERE of an issue id, such as (ENG|DEF)-[0-9]+. Python twin: linear_ids.py
+  local k keys; read -ra keys <<<"${LINEAR_TEAM:-DEF}"
+  for k in "${keys[@]}"; do [[ "$k" =~ ^[A-Z][A-Z0-9]*$ ]] || { echo "LINEAR_TEAM holds '$k': want team keys separated by spaces, such as LINEAR_TEAM=\"ENG DEF\"" >&2; return 1; }; done
+  local IFS='|'; echo "(${keys[*]})-[0-9]+"
+}
+id_forms() {  # sep suffix: the configured keys from id_re, such as "ENG-n|DEF-n" (| -n) or "ENG DEF" (' ' '')
+  local re k; re=$(id_re 2>/dev/null) || { echo "<id>"; return; }; re=${re#(}; re=${re%%)*}
+  local out="" IFS='|'; for k in $re; do out=${out:+$out$1}$k$2; done; echo "$out"
+}
 dispatch_tag() {  # goal expect ops; sets tag and what (registry columns 12-13), or dies naming the flags the dispatch needs
   [ -n "$1" ] && [ -n "$3" ] && die "--goal or --ops, not both"
   if [ -n "$3" ]; then tag=ops what=$3
   elif [ -n "$1" ]; then
-    [[ "$1" =~ ^DEF-[0-9]+$ ]] || die "--goal takes a DEF id such as DEF-123, not $1"
+    local re; re=$(id_re) || die "bad LINEAR_TEAM in $T/config"
+    [[ "$1" =~ ^$re$ ]] || die "--goal takes an issue id of a team in LINEAR_TEAM ($(id_forms ' ' '')), not $1"
     [ -n "$2" ] || die "--goal $1 needs --expect \"<the concrete artifact or result this dispatch delivers>\""
     [ -f "$COMMITMENTS" ] || die "no $COMMITMENTS: a --goal must be a committed goal there; the heartbeat writes it from Linear (README: Where the todo list lives)"
     awk -F'|' -v g="$1" '{gsub(/ /,"",$2)} $2==g {f=1} END {exit !f}' "$COMMITMENTS" ||

@@ -15,7 +15,9 @@ DEPLOY_REPO="<owner/repo>"
 DEPLOY_BRANCH="dev"
 BOT_REVIEWERS="codex|claude"
 SSO_PROFILES="<aws profiles for the SSO check, space separated>"
-LINEAR_TEAM="<the DEF team: its issue ids must be DEF-n, the only ids the dispatch gate and drift-check.sh read; commitments-render.py refuses others>"
+# Linear team KEYS, separated by spaces, in priority order. An issue id is <one of the keys>-<digits> (ENG-5, DEF-1006); the
+# render, the dispatch gate, drift-check.sh, check.sh and the drift audit accept those and no other. Unset means "DEF".
+LINEAR_TEAM="ENG DEF"
 COMMITTED_LABEL="committed"  # the label a human puts on a committed goal; the coordinator never adds or removes it
 OPS_ALLOWANCE="heartbeat ticks, PR reviews, merges, deploy watching, recovery of cut-off sessions, the daily drift audit"
 DRIFT_SUMMARY_HOUR_UTC=13  # check.sh lists every open drift item once a day, on the first tick at or after this UTC hour

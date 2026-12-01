@@ -36,4 +36,9 @@ CNOW=2026-11-12T13:00:00Z; hasnt 'no rows, no digest' "$(CK)" 'WAITING ON OPERAT
 echo '- Ana | x | since 2026-11-09 | link | follow-up 2026-11-11' >>"$ST/pending.md"; sed -i '' '/^OPERATOR_NAME=/d' "$TMP/home/config"
 CNOW=2026-11-13T13:00:00Z; hasnt 'no operator in the config, no digest' "$(CK)" 'WAITING ON OPERATOR'
 
+# Team keys: the digest reads rows, not ids, so a row about an ENG goal is listed like any other
+printf 'OPERATOR_NAME="Ana"\nLINEAR_TEAM="ENG DEF"\n' >>"$TMP/home/config"; echo '- Ana | name the plan owner | since 2026-11-09 | ENG-5 | follow-up 2026-11-10' >>"$ST/pending.md"
+CNOW=2026-11-14T13:00:00Z; O=$(CK); has 'a row about an ENG goal' "$O" $'WAITING ON OPERATOR 2:\n- Ana | name the plan owner | since 2026-11-09 | ENG-5 | follow-up 2026-11-10\n- Ana | x '
+has 'and the pending check reads it too' "$O" 'DRIFT PENDING overdue 2026-11-10: - Ana | name the plan owner'
+
 echo "digest pass=$pass fail=$fail"; rm -rf "$TMP"; [ "$fail" = 0 ]

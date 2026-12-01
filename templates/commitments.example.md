@@ -3,7 +3,7 @@ generated 2026-11-04T09:00Z from Linear label committed; do not edit
 
 Ops allowance: heartbeat ticks, PR reviews, merges, deploy watching, recovery of cut-off sessions, the daily drift audit
 
-| DEF | objective | accountable | done-when | next proof | checkpoint | executor |
+| id | objective | accountable | done-when | next proof | checkpoint | executor |
 |---|---|---|---|---|---|---|
 | DEF-1006 | B6 planner | Yimin | the planner persists a plan and replays it after a restart | a test that restarts the planner and reads the plan back | 2026-11-06 | planner-b6 |
 | DEF-1008 | B8 reconcile | Shubhangi | reconcile closes drift between plan and ledger end to end | - | 2026-11-07 | - |
@@ -11,11 +11,13 @@ Ops allowance: heartbeat ticks, PR reviews, merges, deploy watching, recovery of
 <!-- Everything below is a note in this example only; bin/commitments-render.py writes the part above.
 
 This is the shape of state/commitments.md, a read-only cache. Do not copy or edit it: each heartbeat rewrites it from
-Linear (team LINEAR_TEAM, label COMMITTED_LABEL, not completed or canceled), in Linear priority order (Urgent first, no priority last).
+Linear (each team of LINEAR_TEAM, label COMMITTED_LABEL, not completed or canceled), merged across the teams in Linear priority order
+(Urgent first, no priority last).
 To change a goal, change its Linear issue. To commit or uncommit one, a human adds or removes the label.
 
 - objective = issue title; accountable = assignee; executor = the session whose current dispatch is this goal (registry), or -.
-- Ids are DEF-n only: LINEAR_TEAM must be the DEF team. No labelled issue gives a file with no rows: DRIFT NONE committed.
+- An id is <one of the LINEAR_TEAM keys>-n, such as ENG-5 or DEF-1006 with LINEAR_TEAM="ENG DEF"; the render refuses any other.
+  No labelled issue gives a file with no rows: DRIFT NONE committed.
 - done-when, next proof, checkpoint = these lines in the issue description, anywhere in it, first one wins:
     Done when: <the done-when clause>
     Next proof: <one inspectable result: a test, a decision, a resolved question; not activity>
